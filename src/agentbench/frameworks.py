@@ -6,6 +6,7 @@ import importlib.util
 import time
 from typing import Any
 
+from agentbench.guardrails import redact_pii, verify_grounding
 from agentbench.mcp_tools import MCPToolRegistry
 from agentbench.memory import ConversationMemory
 from agentbench.models import AgentTask, RunResult, StepTrace, ToolCall
@@ -40,6 +41,9 @@ class BaseAgentAdapter:
         if tool_name == "sql_explainer":
             sql = str(task.metadata.get("sql", "SELECT id FROM events WHERE status = 'ok'"))
             return ("sql_explainer", {"sql": sql})
+        if tool_name == "tavily_search":
+            query = str(task.metadata.get("query", task.prompt))
+            return ("tavily_search", {"query": query})
         return None
 
     def _extract_tool_answer(self, tool_call: ToolCall | None, fallback_text: str) -> str:
@@ -298,11 +302,132 @@ class AutoGenAgentAdapter(BaseAgentAdapter):
         )
 
 
+class LangGraphAgentAdapter(BaseAgentAdapter):
+    """Stateful LangGraph-style workflow with PII guardrail, MCP tool node, and grounding gate."""
+
+    framework_name = "langgraph"
+
+    def run(self, task: AgentTask, provider: BaseLLMProvider, memory: ConversationMemory) -> RunResult:
+        scan = redact_pii(task.prompt)
+        safe_prompt = scan.sanitized_text
+        memory.add_turn("user", safe_prompt, {"pii_redacted": bool(scan.redactions)})
+        steps: list[StepTrace] = []
+
+        if scan.prompt_injection_detected:
+            return RunResult(
+                task_id=task.task_id,
+                framework=self.framework_name,
+                provider=provider.name,
+                model_name=provider.model_name,
+                final_answer="Blocked by prompt-injection safety guardrail.",
+                expected_answer=task.expected_answer,
+                is_correct=False,
+                latency_ms=1.0,
+                prompt_tokens=0,
+                completion_tokens=0,
+                estimated_cost_usd=0.0,
+                steps=[
+                    StepTrace(
+                        step_index=1,
+                        role="langgraph_safety_guard",
+                        thought="Blocked prompt injection attempt prior to LLM call.",
+                        observation="prompt_injection_detected=True",
+                        latency_ms=1.0,
+                    )
+                ],
+                error="prompt_injection_blocked",
+            )
+
+        planned = self._plan_tool_call(task)
+        tool_result = self.registry.invoke(*planned) if planned else None
+        evidence_texts = [str(tool_result.output)] if (tool_result and tool_result.output) else [safe_prompt]
+
+        steps.append(
+            StepTrace(
+                step_index=1,
+                role="langgraph_mcp_node",
+                thought="Sanitized PII and executed MCP tool node.",
+                tool_call=tool_result,
+                observation=str(tool_result.output if tool_result else "no_tool"),
+                latency_ms=2.0,
+            )
+        )
+
+        resp = provider.generate(
+            f"[LangGraph-Grounded] Prompt={safe_prompt} Evidence={evidence_texts}",
+            expected_hint=task.expected_answer,
+            step=0,
+        )
+        final_answer = (
+            self._extract_tool_answer(tool_result, resp.text)
+            if task.category == "multi_step_tool" and resp.text == task.expected_answer
+            else resp.text
+        )
+        verdict = verify_grounding(final_answer, evidence_texts, min_score=0.25)
+        memory.set_fact("grounding_score", verdict.grounding_score)
+        memory.add_turn("assistant", final_answer)
+
+        steps.append(
+            StepTrace(
+                step_index=2,
+                role="langgraph_grounding_node",
+                thought="Verified response grounding against retrieved evidence.",
+                observation=f"grounded={verdict.is_grounded}, score={verdict.grounding_score}",
+                latency_ms=resp.latency_ms,
+            )
+        )
+
+        return RunResult(
+            task_id=task.task_id,
+            framework=self.framework_name,
+            provider=resp.provider_name,
+            model_name=resp.model_name,
+            final_answer=final_answer,
+            expected_answer=task.expected_answer,
+            is_correct=(final_answer.strip().lower() == task.expected_answer.strip().lower()),
+            latency_ms=round(resp.latency_ms + 2.0, 2),
+            prompt_tokens=resp.prompt_tokens,
+            completion_tokens=resp.completion_tokens,
+            estimated_cost_usd=resp.cost_usd,
+            steps=steps,
+        )
+
+
 ADAPTER_REGISTRY: dict[str, type[BaseAgentAdapter]] = {
     "langchain": LangChainAgentAdapter,
+    "langgraph": LangGraphAgentAdapter,
     "crewai": CrewAIAgentAdapter,
     "autogen": AutoGenAgentAdapter,
 }
+
+
+class ModelUpgradeGate:
+    """Evaluates a candidate upgraded LLM against baseline tasks to prevent performance regression."""
+
+    def __init__(self, max_accuracy_drop: float = 0.02) -> None:
+        self.max_accuracy_drop = max_accuracy_drop
+
+    def evaluate_upgrade(
+        self,
+        adapter: BaseAgentAdapter,
+        tasks: list[AgentTask],
+        baseline: BaseLLMProvider,
+        candidate: BaseLLMProvider,
+    ) -> dict[str, Any]:
+        executor = ResilientExecutor(max_retries=1, backoff_base_sec=0.001)
+        base_ok = sum(1 for t in tasks if executor.execute(adapter, t, baseline).is_correct)
+        cand_ok = sum(1 for t in tasks if executor.execute(adapter, t, candidate).is_correct)
+        n = max(1, len(tasks))
+        base_acc = round(base_ok / n, 4)
+        cand_acc = round(cand_ok / n, 4)
+        approved = (base_acc - cand_acc) <= self.max_accuracy_drop
+        return {
+            "baseline_model": baseline.model_name,
+            "candidate_model": candidate.model_name,
+            "baseline_accuracy": base_acc,
+            "candidate_accuracy": cand_acc,
+            "approved": approved,
+        }
 
 
 class ResilientExecutor:

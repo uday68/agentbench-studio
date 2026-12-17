@@ -14,8 +14,8 @@ def test_150_task_benchmark_produces_valid_metrics_and_spool(tmp_path: Path):
 
     spool = tmp_path / "traces.jsonl"
     rows, results = run_benchmark(n_tasks=150, spool_path=spool)
-    assert len(rows) == 6  # 3 frameworks x 2 providers
-    assert len(results) == 900
+    assert len(rows) == 8  # 4 frameworks x 2 providers
+    assert len(results) == 1200
 
     for row in rows:
         assert row.total_tasks == 150
@@ -25,13 +25,13 @@ def test_150_task_benchmark_produces_valid_metrics_and_spool(tmp_path: Path):
         assert row.total_cost_usd > 0
 
     lines = spool.read_text(encoding="utf-8").strip().splitlines()
-    assert len(lines) == 900
+    assert len(lines) == 1200
     first = json.loads(lines[0])
     assert "task_id" in first and "steps" in first
 
     report = render_markdown_report(rows, 150)
     assert "AgentBench Studio — 150-Task Benchmark Report" in report
-    assert "langchain" in report and "crewai" in report and "autogen" in report
+    assert "langchain" in report and "langgraph" in report and "crewai" in report and "autogen" in report
 
 
 def test_trace_sink_handles_offline_without_aws_env(tmp_path: Path):

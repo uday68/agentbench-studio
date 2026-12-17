@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ast
+import json
 import operator
+import os
+import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -135,6 +138,38 @@ class MCPToolRegistry:
                 "summary": f"Query targets {sql.split()[-1] if sql else 'table'}; filtered={has_where}.",
             }
 
+        def tavily_search_handler(args: dict[str, Any]) -> dict[str, Any]:
+            query = args["query"].strip()
+            max_results = int(args.get("max_results", 3))
+            api_key = os.getenv("TAVILY_API_KEY")
+            if api_key:
+                req = urllib.request.Request(
+                    "https://api.tavily.com/search",
+                    data=json.dumps({"api_key": api_key, "query": query, "max_results": max_results}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                return {"source": "tavily_live", "query": query, "results": data.get("results", [])[:max_results]}
+
+            # Deterministic offline web-research fixture for CI/reproducible PoC runs
+            fixtures = [
+                {
+                    "title": f"Enterprise Benchmark Reference: {query}",
+                    "url": "https://docs.langchain.com/langgraph",
+                    "snippet": "Stateful LangGraph workflows improve multi-step grounding and MCP tool reliability.",
+                    "score": 0.94,
+                },
+                {
+                    "title": "Model Context Protocol Specification",
+                    "url": "https://modelcontextprotocol.io/specification",
+                    "snippet": "Standardizes JSON-RPC 2.0 tool discovery and execution across deployed MCP servers.",
+                    "score": 0.91,
+                },
+            ]
+            return {"source": "tavily_offline_fixture", "query": query, "results": fixtures[:max_results]}
+
         self.register(
             MCPToolSpec(
                 name="calculator",
@@ -165,5 +200,14 @@ class MCPToolRegistry:
                 description="Inspect read-only SQL queries for filter safety and summary.",
                 required_params={"sql": str},
                 handler=sql_explain_handler,
+            )
+        )
+        self.register(
+            MCPToolSpec(
+                name="tavily_search",
+                description="Run web research via Tavily API (with deterministic offline fixture fallback).",
+                required_params={"query": str},
+                optional_params={"max_results": int},
+                handler=tavily_search_handler,
             )
         )

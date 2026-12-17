@@ -6,6 +6,8 @@ Evaluated **150 tasks** per configuration across reasoning, structured extractio
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
 | langchain | openai | `gpt-4o-mini` | 150 | 96.0% | 356.0 | 395.0 | 229.4 | $0.0114 | 90.0% |
 | langchain | huggingface | `meta-llama/Llama-3.1-8B-Instruct` | 150 | 98.0% | 496.0 | 518.0 | 230.8 | $0.0028 | 75.0% |
+| langgraph | openai | `gpt-4o-mini` | 150 | 98.0% | 168.0 | 198.0 | 106.6 | $0.0053 | 100.0% |
+| langgraph | huggingface | `meta-llama/Llama-3.1-8B-Instruct` | 150 | 86.7% | 235.0 | 255.0 | 102.4 | $0.0012 | 75.0% |
 | crewai | openai | `gpt-4o-mini` | 150 | 98.7% | 390.5 | 425.4 | 197.5 | $0.0105 | 100.0% |
 | crewai | huggingface | `meta-llama/Llama-3.1-8B-Instruct` | 150 | 94.7% | 518.2 | 563.5 | 196.5 | $0.0024 | 50.0% |
 | autogen | openai | `gpt-4o-mini` | 150 | 97.3% | 368.6 | 395.0 | 211.1 | $0.0112 | 100.0% |

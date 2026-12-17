@@ -82,7 +82,7 @@ def percentile(values: list[float], pct: float) -> float:
 
 def run_benchmark(
     n_tasks: int = 150,
-    frameworks: tuple[str, ...] = ("langchain", "crewai", "autogen"),
+    frameworks: tuple[str, ...] = ("langchain", "langgraph", "crewai", "autogen"),
     providers: tuple[str, ...] = ("openai", "huggingface"),
     spool_path: str | Path | None = None,
 ) -> tuple[list[BenchmarkRow], list[RunResult]]:

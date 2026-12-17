@@ -41,3 +41,36 @@ class ConversationMemory:
     def clear(self) -> None:
         self._turns.clear()
         self._scratchpad.clear()
+
+
+class ContextWindowManager:
+    """Reranks retrieved chunks and prunes context to stay within a token budget."""
+
+    def __init__(self, max_tokens: int = 1024) -> None:
+        if max_tokens < 32:
+            raise ValueError("max_tokens must be >= 32")
+        self.max_tokens = max_tokens
+
+    @staticmethod
+    def estimate_tokens(text: str) -> int:
+        return max(1, int(len(text.split()) * 1.35))
+
+    def pack_chunks(self, query: str, chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Reranks chunks by lexical + semantic score and selects top chunks fitting max_tokens."""
+        q_terms = set(query.lower().split())
+
+        def _rerank_score(chunk: dict[str, Any]) -> float:
+            text = str(chunk.get("text", "")).lower()
+            base_score = float(chunk.get("score", 0.5))
+            overlap = len(q_terms & set(text.split()))
+            return base_score + (0.08 * overlap)
+
+        ordered = sorted(chunks, key=_rerank_score, reverse=True)
+        selected: list[dict[str, Any]] = []
+        used = 0
+        for ch in ordered:
+            cost = self.estimate_tokens(str(ch.get("text", "")))
+            if used + cost <= self.max_tokens:
+                selected.append(ch)
+                used += cost
+        return selected

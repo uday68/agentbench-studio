@@ -4,9 +4,9 @@ Multi-framework autonomous AI agent prototyping, protocol evaluation, and LLM be
 
 ## Key Capabilities
 
-- **Multi-Framework Agent Execution:** Unified adapter layer for **LangChain** (ReAct tool loop), **CrewAI** (role-delegated researcher/reviewer crew), and **AutoGen** (assistant + critic reflection loop).
-- **Structured MCP Tool-Calling & Memory:** Schema-validated **Model Context Protocol (MCP)** tool registry (`calculator`, `dataset_lookup`, `policy_checker`, `sql_explainer`) paired with bounded episodic `ConversationMemory`.
-- **Resilience & Failover:** Exponential-backoff retry policies, deterministic circuit/fallback routing (primary OpenAI -> fallback Hugging Face), and structured fault recovery traces.
+- **Multi-Framework Agent Execution:** Unified adapter layer for **LangChain** (ReAct tool loop), **LangGraph** (stateful graph nodes with safety & grounding gates), **CrewAI** (role-delegated researcher/reviewer crew), and **AutoGen** (assistant + critic reflection loop).
+- **Deployable MCP Server, Client & Tavily Research:** JSON-RPC 2.0 **MCP Server & Client** (`mcp_server.py`), schema-validated tools including **Tavily web research** (`tavily_search`), `calculator`, `dataset_lookup`, `policy_checker`, and `sql_explainer`, plus `ContextWindowManager` token budgeting & chunk reranking.
+- **Safety Guardrails & Zero-Regression Upgrades:** PII redaction & prompt-injection prevention (`guardrails.py`), LLM grounding verification against retrieved evidence, and `ModelUpgradeGate` regression checks for safe model upgrades.
 - **150+ Task Benchmark Engine:** Evaluates reasoning, structured extraction, and multi-step tool workflows on **P50/P95 latency**, **token cost (USD)**, **accuracy**, and **recovery rate**.
 - **FastAPI & Streamlit PoC + AWS Telemetry:** REST API (`FastAPI`), interactive stakeholder dashboard (`Streamlit`), and trace logging to **AWS S3** and **AWS Lambda** (with local JSONL fallback for offline testing).
 - **Stakeholder Documentation:** Plain-language [Stakeholder Guide](docs/STAKEHOLDER_GUIDE.md), [Technical Architecture](docs/ARCHITECTURE.md), and [150-Task Benchmark Report](docs/BENCHMARK_REPORT.md).
