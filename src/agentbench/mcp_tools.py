@@ -10,6 +10,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from agentbench.graph_rag import GraphRAGRetriever, build_fintech_knowledge_graph
 from agentbench.models import ToolCall
 
 _SAFE_OPS: dict[type, Callable[[Any, Any], Any]] = {
@@ -170,6 +171,21 @@ class MCPToolRegistry:
             ]
             return {"source": "tavily_offline_fixture", "query": query, "results": fixtures[:max_results]}
 
+        graph_retriever = GraphRAGRetriever(build_fintech_knowledge_graph())
+
+        def graphrag_handler(args: dict[str, Any]) -> dict[str, Any]:
+            res = graph_retriever.retrieve(
+                args["query"],
+                top_k=int(args.get("top_k", 4)),
+                max_hops=int(args.get("max_hops", 2)),
+            )
+            return {
+                "matched_entities": res.matched_entities,
+                "paths": res.paths,
+                "evidence_texts": res.evidence_texts,
+                "latency_ms": res.latency_ms,
+            }
+
         self.register(
             MCPToolSpec(
                 name="calculator",
@@ -209,5 +225,14 @@ class MCPToolRegistry:
                 required_params={"query": str},
                 optional_params={"max_results": int},
                 handler=tavily_search_handler,
+            )
+        )
+        self.register(
+            MCPToolSpec(
+                name="graphrag_query",
+                description="Traverse FinTech Knowledge Graph via Personalized PageRank and multi-hop GraphRAG.",
+                required_params={"query": str},
+                optional_params={"top_k": int, "max_hops": int},
+                handler=graphrag_handler,
             )
         )

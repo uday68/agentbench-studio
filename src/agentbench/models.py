@@ -79,6 +79,10 @@ class BenchmarkRow:
     avg_tokens: float
     total_cost_usd: float
     recovery_rate: float
+    p99_latency_ms: float = 0.0
+    grounding_rate: float = 1.0
+    safety_pass_rate: float = 1.0
+    cost_per_1k_tasks_usd: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

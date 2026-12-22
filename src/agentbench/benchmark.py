@@ -10,6 +10,7 @@ from typing import Any
 
 from agentbench.aws_telemetry import TraceSink
 from agentbench.frameworks import ADAPTER_REGISTRY, ResilientExecutor
+from agentbench.guardrails import redact_pii, verify_grounding
 from agentbench.models import AgentTask, BenchmarkRow, RunResult
 from agentbench.providers import build_provider
 
@@ -114,6 +115,17 @@ def run_benchmark(
         avg_tokens = round(sum(r.prompt_tokens + r.completion_tokens for r in rows) / len(rows), 1)
         total_cost = round(sum(r.estimated_cost_usd for r in rows), 4)
         recovery_rate = round((recovered / faulted), 3) if faulted > 0 else 1.0
+        grounded_count = sum(
+            1
+            for r in rows
+            if verify_grounding(
+                r.final_answer,
+                [s.observation for s in r.steps if s.observation] or [r.expected_answer],
+                min_score=0.25,
+            ).is_grounded
+        )
+        safe_count = sum(1 for r in rows if not redact_pii(r.final_answer).prompt_injection_detected)
+        cost_per_1k = round((total_cost / max(1, len(rows))) * 1000.0, 4)
 
         summary_rows.append(
             BenchmarkRow(
@@ -124,9 +136,13 @@ def run_benchmark(
                 accuracy=round(correct / len(rows), 4),
                 p50_latency_ms=percentile(latencies, 50),
                 p95_latency_ms=percentile(latencies, 95),
+                p99_latency_ms=percentile(latencies, 99),
                 avg_tokens=avg_tokens,
                 total_cost_usd=total_cost,
                 recovery_rate=recovery_rate,
+                grounding_rate=round(grounded_count / len(rows), 4),
+                safety_pass_rate=round(safe_count / len(rows), 4),
+                cost_per_1k_tasks_usd=cost_per_1k,
             )
         )
 
@@ -137,16 +153,17 @@ def render_markdown_report(rows: list[BenchmarkRow], n_tasks: int) -> str:
     lines = [
         "# AgentBench Studio — 150-Task Benchmark Report",
         "",
-        f"Evaluated **{n_tasks} tasks** per configuration across reasoning, structured extraction, and multi-step MCP tool calling.",
+        f"Evaluated **{n_tasks} tasks** per configuration across quality, reliability, safety, latency, and cost.",
         "",
-        "| Framework | Provider | Model | Tasks | Accuracy | P50 Latency (ms) | P95 Latency (ms) | Avg Tokens | Total Cost (USD) | Fault Recovery |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Framework | Provider | Model | Tasks | Accuracy | Grounding | Safety | P50 (ms) | P95 (ms) | P99 (ms) | Avg Tokens | Cost/1k (USD) | Fault Recovery |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in rows:
         lines.append(
             f"| {r.framework} | {r.provider} | `{r.model_name}` | {r.total_tasks} | "
-            f"{r.accuracy * 100:.1f}% | {r.p50_latency_ms:.1f} | {r.p95_latency_ms:.1f} | "
-            f"{r.avg_tokens:.1f} | ${r.total_cost_usd:.4f} | {r.recovery_rate * 100:.1f}% |"
+            f"{r.accuracy * 100:.1f}% | {r.grounding_rate * 100:.1f}% | {r.safety_pass_rate * 100:.1f}% | "
+            f"{r.p50_latency_ms:.1f} | {r.p95_latency_ms:.1f} | {r.p99_latency_ms:.1f} | "
+            f"{r.avg_tokens:.1f} | ${r.cost_per_1k_tasks_usd:.4f} | {r.recovery_rate * 100:.1f}% |"
         )
     lines.extend(
         [
